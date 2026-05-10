@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>终端音频动态音高-时间图转换器</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome -->
+    <link href="https://cdn.staticfile.net/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        /* Custom Styles for Modern UI */
+        body {
+            background-color: #0f172a; /* Slate 900 */
+            color: #e2e8f0; /* Slate 200 */
+            font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        }
+        
+        .card {
+            background-color: #1e293b; /* Slate 800 */
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            border: 1px solid #334155; /* Slate 700 */
+        }
+
+        .btn-primary {
+            background-color: #3b82f6; /* Blue 500 */
+            color: white;
+            transition: all 0.2s;
+        }
+        .btn-primary:hover {
+            background-color: #2563eb; /* Blue 600 */
+        }
+        .btn-primary:disabled {
+            background-color: #475569; /* Slate 600 */
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+
+        .btn-danger {
+            background-color: #ef4444; /* Red 500 */
+            color: white;
+        }
+        .btn-danger:hover {
+            background-color: #dc2626; /* Red 600 */
+        }
+
+        .btn-secondary {
+            background-color: #64748b; /* Slate 500 */
+            color: white;
+        }
+        .btn-secondary:hover {
+            background-color: #475569; /* Slate 600 */
+        }
+
+        .data-value {
+            font-family: 'Courier New', Courier, monospace;
+            color: #38bdf8; /* Sky 400 */
+        }
+
+        /* Toast Notification Styles */
+        #toast-container {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .toast {
+            min-width: 300px;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            background-color: #334155;
+            color: white;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            border-left: 4px solid;
+            opacity: 0;
+            transform: translateX(100%);
+            transition: all 0.3s ease-out;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .toast.show {
+            opacity: 1;
+            transform: translateX(0);
+        }
+        .toast.success { border-color: #22c55e; }
+        .toast.error { border-color: #ef4444; }
+        .toast.warning { border-color: #f59e0b; }
+        .toast.info { border-color: #3b82f6; }
+
+        canvas {
+            width: 100% !important;
+            height: 100% !important;
+        }
+    </style>
+</head>
+<body class="flex flex-col min-h-screen">
+
+    <!-- Header -->
+    <header class="bg-slate-900 border-b border-slate-700 py-4 px-6 shadow-md sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <i class="fa-solid fa-wave-square text-blue-500 text-2xl"></i>
+                <div>
+                    <h1 class="text-xl font-bold text-white tracking-wide">音频音高分析器</h1>
+                    <p class="text-xs text-slate-400 hidden md:block">实时动态音高-时间图转换工具</p>
+                </div>
+            </div>
+            <div class="text-sm text-slate-400">
+                终端音频动态音高-时间图转换器
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow p-4 md:p-6 max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left Column: Controls & Data (4 cols) -->
+        <div class="lg:col-span-4 flex flex-col gap-6">
+            
+            <!-- Control Panel -->
+            <section class="card p-5">
+                <h2 class="text-lg font-semibold text-white mb-4 border-b border-slate-700 pb-2">
+                    <i class="fa-solid fa-sliders mr-2"></i>控制面板
+                </h2>
+                
+                <!-- Input Source -->
+                <div class="mb-6">
+                    <label class="block text-sm font-medium text-slate-300 mb-2">音频输入源</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button id="btn-source-mic" class="btn-secondary py-2 px-4 rounded flex items-center justify-center gap-2 transition-colors active-source">
+                            <i class="fa-solid fa-microphone"></i> 麦克风
+                        </button>
+                        <button id="btn-source-file" class="btn-secondary py-2 px-4 rounded flex items-center justify-center gap-2 transition-colors">
+                            <i class="fa-solid fa-file-audio"></i> 上传文件
+                        </button>
+                    </div>
+                    <!-- Hidden File Input -->
+                    <input type="file" id="file-input" accept="audio/*" class="hidden">
+                    <div id="file-status" class="mt-3 text-sm text-slate-400 flex items-center gap-2">
+                        <i class="fa-solid fa-circle-info"></i> <span id="source-text">已选择: 麦克风输入</span>
+                    </div>
+                </div>
+
+                <!-- Operations -->
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-slate-300 mb-2">操作</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button id="btn-start" class="btn-primary py-2 px-4 rounded font-medium">
+                            <i class="fa-solid fa-play mr-1"></i> 开始检测
+                        </button>
+                        <button id="btn-stop" class="btn-danger py-2 px-4 rounded font-medium" disabled>
+                            <i class="fa-solid fa-stop mr-1"></i> 停止检测
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Real-time Data Display -->
+            <section class="card p-5">
+                <h2 class="text-lg font-semibold text-white mb-4 border-b border-slate-700 pb-2">
+                    <i class="fa-solid fa-chart-line mr-2"></i>实时数据
+                </h2>
+                
+                <div class="space-y-4">
+                    <!-- Frequency -->
+                    <div class="flex justify-between items-center bg-slate-900/50 p-3 rounded">
+                        <span class="text-slate-400 text-sm">频率 (Hz)</span>
+                        <span id="display-freq" class="data-value text-xl font-bold">0.0</span>
+                    </div>
+                    
+                    <!-- Note -->
+                    <div class="flex justify-between items-center bg-slate-900/50 p-3 rounded">
+                        <span class="text-slate-400 text-sm">音符</span>
+                        <span id="display-note" class="data-value text-xl font-bold">--</span>
+                    </div>
+                    
+                    <!-- Cents -->
+                    <div class="flex justify-between items-center bg-slate-900/50 p-3 rounded">
+                        <span class="text-slate-400 text-sm">音分偏差 (¢)</span>
+                        <span id="display-cents" class="data-value text-xl font-bold">0</span>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+
+        <!-- Right Column: Visualizations (8 cols) -->
+        <div class="lg:col-span-8 flex flex-col gap-6">
+            
+            <!-- Waveform -->
+            <section class="card p-5 h-64 flex flex-col">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-lg font-semibold text-white">
+                        <i class="fa-solid fa-wave-square mr-2"></i>实时波形
+                    </h2>
+                    <span class="text-xs text-slate-500 font-mono">Time Domain</span>
+                </div>
+                <div class="flex-grow relative bg-slate-900 rounded border border-slate-700 overflow-hidden">
+                    <canvas id="waveform-canvas"></canvas>
+                </div>
+            </section>
+
+            <!-- Pitch-Time Graph -->
+            <section class="card p-5 flex-grow flex flex-col min-h-[400px]">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold text-white">
+                        <i class="fa-solid fa-chart-area mr-2"></i>音高-时间图
+                    </h2>
+                    <div class="flex gap-2">
+                        <button id="btn-chart-pause" class="text-xs bg-slate-700 hover:bg-slate-600 text-white py-1 px-3 rounded transition">
+                            <i class="fa-solid fa-pause mr-1"></i> 暂停
+                        </button>
+                        <button id="btn-chart-clear" class="text-xs bg-slate-700 hover:bg-slate-600 text-white py-1 px-3 rounded transition">
+                            <i class="fa-solid fa-trash mr-1"></i> 清空
+                        </button>
+                    </div>
+                </div>
+                <div class="flex-grow relative bg-slate-900 rounded border border-slate-700 overflow-hidden p-2">
+                    <canvas id="pitch-chart"></canvas>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 border-t border-slate-800 py-4 text-center text-slate-500 text-sm">
+        <p>&copy; 2026 Terminal Audio Pitch Analyzer. All rights reserved.</p>
+    </footer>
+
+    <!-- Toast Container -->
+    <div id="toast-container"></div>
+
+    <!-- JavaScript Logic -->
+    <script>
+        /**
+         * Toast Notification System
+         * Replaces native alert() with a custom UI
+         */
+        const Toast = {
+            container: document.getElementById('toast-container'),
+            show(message, type = 'info') {
+                const toast = document.createElement('div');
+                toast.className = `toast ${type}`;
+                
+                let iconClass = 'fa-info-circle';
+                if (type === 'success') iconClass = 'fa-check-circle';
+                if (type === 'error') iconClass = 'fa-exclamation-circle';
+                if (type === 'warning') iconClass = 'fa-exclamation-triangle';
+
+                toast.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <i class="fa-solid ${iconClass}"></i>
+                        <span>${message}</span>
+                    </div>
+                `;
+
+                this.container.appendChild(toast);
+
+                // Trigger animation
+                requestAnimationFrame(() => {
+                    toast.classList.add('show');
+                });
+
+                // Remove after 3 seconds
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                    setTimeout(() => {
+                        toast.remove();
+                    }, 300);
+                }, 3000);
+            }
+        };
+
+        /**
+         * Audio Engine & Application State
+         */
+        const App = {
+            audioContext: null,
+            analyser: null,
+            source: null,
+            mediaStream: null,
+            audioBuffer: null,
+            fileSourceNode: null,
+            
+            isRunning: false,
+            inputType: 'mic', // 'mic' or 'file'
+            chartPaused: false,
+            
+            rafId: null,
+            startTime: 0,
+            
+            // Visualization elements
+            waveformCanvas: document.getElementById('waveform-canvas'),
+            waveformCtx: document.getElementById('waveform-canvas').getContext('2d'),
+            pitchChart: null,
+            
+            // Data storage
+            pitchData: [], // {x: time, y: frequency}
+            maxDataPoints: 300, // Limit chart data for performance
+
+            init() {
+                this.resizeCanvas();
+                window.addEventListener('resize', () => this.resizeCanvas());
+                this.initChart();
+                this.bindEvents();
+            },
+
+            resizeCanvas() {
+                const parent = this.waveformCanvas.parentElement;
+                this.waveformCanvas.width = parent.clientWidth;
+                this.waveformCanvas.height = parent.clientHeight;
+            },
+
+            initChart() {
+                const ctx = document.getElementById('pitch-chart').getContext('2d');
+                
+                // Gradient fill
+                const gradient = ctx.createLinearGradient(0, 0, 0, 400);
+                gradient.addColorStop(0, 'rgba(59, 130, 246, 0.5)'); // Blue
+                gradient.addColorStop(1, 'rgba(59, 130, 246, 0.0)');
+
+                this.pitchChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        datasets: [{
+                            label: '音高 (Hz)',
+                            data: [],
+                            borderColor: '#3b82f6',
+                            backgroundColor: gradient,
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            fill: true,
+                            tension: 0.4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: false, // Important for real-time performance
+                        interaction: {
+                            intersect: false,
+                            mode: 'index',
+                        },
+                        scales: {
+                            x: {
+                                type: 'linear',
+                                title: { display: true, text: '时间 (s)', color: '#94a3b8' },
+                                ticks: { color: '#64748b' },
+                                grid: { color: '#334155' }
+                            },
+                            y: {
+                                title: { display: true, text: '频率 (Hz)', color: '#94a3b8' },
+                                ticks: { color: '#64748b' },
+                                grid: { color: '#334155' },
+                                min: 50,
+                                max: 1000 // Standard vocal range focus
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    label: (context) => `频率: ${context.parsed.y.toFixed(1)} Hz`
+                                }
+                            }
+                        }
+                    }
+                });
+            },
+
+            bindEvents() {
+                // Input Source Switching
+                document.getElementById('btn-source-mic').addEventListener('click', () => this.switchSource('mic'));
+                document.getElementById('btn-source-file').addEventListener('click', () => this.switchSource('file'));
+                
+                // File Upload
+                document.getElementById('file-input').addEventListener('change', (e) => this.handleFileUpload(e));
+                
+                // Controls
+                document.getElementById('btn-start').addEventListener('click', () => this.start());
+                document.getElementById('btn-stop').addEventListener('click', () => this.stop());
+                
+                // Chart Controls
+                document.getElementById('btn-chart-pause').addEventListener('click', () => {
+                    this.chartPaused = !this.chartPaused;
+                    const btn = document.getElementById('btn-chart-pause');
+                    btn.innerHTML = this.chartPaused ? 
+                        '<i class="fa-solid fa-play mr-1"></i> 继续' : 
+                        '<i class="fa-solid fa-pause mr-1"></i> 暂停';
+                    
+                    Toast.show(this.chartPaused ? '图表更新已暂停' : '图表更新已恢复', 'info');
+                });
+                
+                document.getElementById('btn-chart-clear').addEventListener('click', () => {
+                    this.pitchChart.data.datasets[0].data = [];
+                    this.pitchChart.update();
+                    Toast.show('图表已清空', 'success');
+                });
+            },
+
+            switchSource(type) {
+                if (this.isRunning) {
+                    Toast.show('请先停止当前检测', 'warning');
+                    return;
+                }
+
+                this.inputType = type;
+                const micBtn = document.getElementById('btn-source-mic');
+                const fileBtn = document.getElementById('btn-source-file');
+                const sourceText = document.getElementById('source-text');
+                const fileInput = document.getElementById('file-input');
+
+                // Reset Styles
+                micBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+                micBtn.classList.add('btn-secondary');
+                fileBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+                fileBtn.classList.add('btn-secondary');
+
+                if (type === 'mic') {
+                    micBtn.classList.remove('btn-secondary');
+                    micBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                    sourceText.textContent = '已选择: 麦克风输入';
+                } else {
+                    fileBtn.classList.remove('btn-secondary');
+                    fileBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                    sourceText.textContent = '已选择: [未选择文件]';
+                    fileInput.click();
+                }
+            },
+
+            handleFileUpload(event) {
+                const file = event.target.files[0];
+                if (!file) {
+                    // User cancelled, revert to mic if nothing selected
+                    if(this.inputType === 'file') this.switchSource('mic');
+                    return;
+                }
+
+                document.getElementById('source-text').textContent = `已选择: ${file.name}`;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const arrayBuffer = e.target.result;
+                    this.initAudioContext();
+                    this.audioContext.decodeAudioData(arrayBuffer, (buffer) => {
+                        this.audioBuffer = buffer;
+                        Toast.show('音频文件加载成功', 'success');
+                    }, (e) => {
+                        Toast.show('解码音频失败', 'error');
+                        console.error(e);
+                    });
+                };
+                reader.readAsArrayBuffer(file);
+            },
+
+            async start() {
+                if (this.isRunning) return;
+
+                // Validation
+                if (this.inputType === 'file' && !this.audioBuffer) {
+                    Toast.show('请先上传音频文件', 'warning');
+                    document.getElementById('file-input').click();
+                    return;
+                }
+
+                try {
+                    this.initAudioContext();
+                    this.analyser = this.audioContext.createAnalyser();
+                    this.analyser.fftSize = 2048;
+                    this.analyser.smoothingTimeConstant = 0.8;
+
+                    if (this.inputType === 'mic') {
+                        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        this.mediaStream = stream;
+                        this.source = this.audioContext.createMediaStreamSource(stream);
+                        this.source.connect(this.analyser);
+                        Toast.show('麦克风已连接', 'success');
+                    } else {
+                        // File Playback
+                        this.fileSourceNode = this.audioContext.createBufferSource();
+                        this.fileSourceNode.buffer = this.audioBuffer;
+                        this.fileSourceNode.connect(this.analyser);
+                        this.analyser.connect(this.audioContext.destination); // Connect to speakers
+                        this.fileSourceNode.start(0);
+                        
+                        // Handle file end
+                        this.fileSourceNode.onended = () => {
+                            this.stop();
+                        };
+                    }
+
+                    this.isRunning = true;
+                    this.startTime = Date.now();
+                    this.updateUIState(true);
+                    this.loop();
+
+                } catch (err) {
+                    Toast.show(`无法访问麦克风: ${err.message}`, 'error');
+                    this.stop();
+                }
+            },
+
+            stop() {
+                if (!this.isRunning) return;
+
+                if (this.fileSourceNode) {
+                    try { this.fileSourceNode.stop(); } catch(e){}
+                    this.fileSourceNode.disconnect();
+                    this.fileSourceNode = null;
+                }
+
+                if (this.mediaStream) {
+                    this.mediaStream.getTracks().forEach(track => track.stop());
+                    this.mediaStream = null;
+                }
+
+                if (this.source) {
+                    this.source.disconnect();
+                    this.source = null;
+                }
+
+                if (this.rafId) {
+                    cancelAnimationFrame(this.rafId);
+                }
+
+                this.isRunning = false;
+                this.updateUIState(false);
+                
+                // Reset Displays
+                document.getElementById('display-freq').textContent = '0.0';
+                document.getElementById('display-note').textContent = '--';
+                document.getElementById('display-cents').textContent = '0';
+            },
+
+            updateUIState(running) {
+                document.getElementById('btn-start').disabled = running;
+                document.getElementById('btn-stop').disabled = !running;
+                document.getElementById('btn-source-mic').disabled = running;
+                document.getElementById('btn-source-file').disabled = running;
+            },
+
+            loop() {
+                if (!this.isRunning) return;
+
+                this.rafId = requestAnimationFrame(() => this.loop());
+
+                // 1. Get Data
+                const bufferLength = this.analyser.fftSize;
+                const buffer = new Float32Array(bufferLength);
+                this.analyser.getFloatTimeDomainData(buffer);
+
+                // 2. Draw Waveform
+                this.drawWaveform(buffer, bufferLength);
+
+                // 3. Detect Pitch
+                const pitch = this.autoCorrelate(buffer, this.audioContext.sampleRate);
+
+                // 4. Update Displays
+                if (pitch !== -1) {
+                    const note = this.noteFromPitch(pitch);
+                    const noteName = this.notes[note % 12];
+                    const cents = this.centsOffFromPitch(pitch, note);
+                    
+                    document.getElementById('display-freq').textContent = pitch.toFixed(1);
+                    document.getElementById('display-note').textContent = noteName;
+                    document.getElementById('display-cents').textContent = cents.toFixed(0);
+
+                    // 5. Update Chart
+                    if (!this.chartPaused) {
+                        const currentTime = (Date.now() - this.startTime) / 1000;
+                        this.updateChartData(currentTime, pitch);
+                    }
+                } else {
+                    // Silence or noise
+                    document.getElementById('display-freq').textContent = '0.0';
+                    document.getElementById('display-note').textContent = '--';
+                    document.getElementById('display-cents').textContent = '0';
+                }
+            },
+
+            drawWaveform(buffer, bufferLength) {
+                const width = this.waveformCanvas.width;
+                const height = this.waveformCanvas.height;
+                const ctx = this.waveformCtx;
+
+                ctx.fillStyle = '#0f172a'; // Clear with bg color
+                ctx.fillRect(0, 0, width, height);
+
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#38bdf8'; // Sky 400
+                ctx.beginPath();
+
+                const sliceWidth = width * 1.0 / bufferLength;
+                let x = 0;
+
+                for (let i = 0; i < bufferLength; i++) {
+                    const v = buffer[i] * 5; // Amplify slightly
+                    const y = (height / 2) + (v * height / 2);
+
+                    if (i === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+
+                    x += sliceWidth;
+                }
+
+                ctx.lineTo(width, height / 2);
+                ctx.stroke();
+            },
+
+            updateChartData(time, pitch) {
+                const data = this.pitchChart.data.datasets[0].data;
+                
+                // Add new point
+                data.push({x: time, y: pitch});
+
+                // Keep window sliding
+                if (data.length > this.maxDataPoints) {
+                    data.shift();
+                    // Adjust X axis to create scrolling effect
+                    this.pitchChart.options.scales.x.min = data[0].x;
+                    this.pitchChart.options.scales.x.max = data[data.length - 1].x;
+                } else {
+                    // Auto-scale X initially
+                    this.pitchChart.options.scales.x.min = 0;
+                    this.pitchChart.options.scales.x.max = Math.max(5, time);
+                }
+
+                this.pitchChart.update('none'); // 'none' mode for performance
+            },
+
+            // --- Pitch Detection Algorithms ---
+            
+            notes: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"],
+
+            noteFromPitch(frequency) {
+                const noteNum = 12 * (Math.log(frequency / 440) / Math.log(2)) + 69;
+                return Math.round(noteNum);
+            },
+
+            frequencyFromNoteNumber(note) {
+                return 440 * Math.pow(2, (note - 69) / 12);
+            },
+
+            centsOffFromPitch(frequency, note) {
+                return Math.floor(1200 * Math.log(frequency / this.frequencyFromNoteNumber(note)) / Math.log(2));
+            },
+
+            autoCorrelate(buf, sampleRate) {
+                // Implements the ACF2+ algorithm
+                let SIZE = buf.length;
+                let rms = 0;
+
+                for (let i = 0; i < SIZE; i++) {
+                    const val = buf[i];
+                    rms += val * val;
+                }
+                rms = Math.sqrt(rms / SIZE);
+
+                // Not enough signal
+                if (rms < 0.01) return -1;
+
+                let r1 = 0, r2 = SIZE - 1, thres = 0.2;
+                for (let i = 0; i < SIZE / 2; i++)
+                    if (Math.abs(buf[i]) < thres) { r1 = i; break; }
+                for (let i = 1; i < SIZE / 2; i++)
+                    if (Math.abs(buf[SIZE - i]) < thres) { r2 = SIZE - i; break }
+
+                buf = buf.slice(r1, r2);
+                SIZE = buf.length;
+
+                const c = new Array(SIZE).fill(0);
+                for (let i = 0; i < SIZE; i++)
+                    for (let j = 0; j < SIZE - i; j++)
+                        c[i] = c[i] + buf[j] * buf[j + i];
+
+                let d = 0;
+                while (c[d] > c[d + 1]) d++;
+                let maxval = -1, maxpos = -1;
+                for (let i = d; i < SIZE; i++) {
+                    if (c[i] > maxval) {
+                        maxval = c[i];
+                        maxpos = i;
+                    }
+                }
+                let T0 = maxpos;
+
+                // Parabolic interpolation
+                const x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
+                const a = (x1 + x3 - 2 * x2) / 2;
+                const b = (x3 - x1) / 2;
+                if (a) T0 = T0 - b / (2 * a);
+
+                return sampleRate / T0;
+            },
+
+            initAudioContext() {
+                if (!this.audioContext) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.audioContext = new AudioContext();
+                }
+                if (this.audioContext.state === 'suspended') {
+                    this.audioContext.resume();
+                }
+            }
+        };
+
+        // Initialize App on Load
+        window.addEventListener('DOMContentLoaded', () => {
+            App.init();
+        });
+
+    </script>
+</body>
+</html>
